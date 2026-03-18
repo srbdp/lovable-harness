@@ -1,0 +1,15 @@
+{
+  "layers": [
+    { "name": "integrations", "paths": ["src/integrations/**"] },
+    { "name": "services", "paths": ["src/services/**"] },
+    { "name": "hooks", "paths": ["src/hooks/**"] },
+    { "name": "ui", "paths": ["src/components/**", "src/pages/**"] }
+  ],
+  "allowedDependencies": {
+    "integrations": [],
+    "services": ["integrations"],
+    "hooks": ["services"],
+    "ui": ["hooks"]
+  },
+  "crossCutting": ["src/lib/**"]
+}

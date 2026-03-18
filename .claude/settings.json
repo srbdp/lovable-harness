@@ -1,0 +1,68 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'if echo \"$TOOL_INPUT\" | grep -qE \"git\\s+(push\\s+.*(-f|--force)|reset\\s+--hard|clean\\s+-f|checkout\\s+--\\s+\\.|branch\\s+-D)\"; then echo \"BLOCKED: Destructive git operation. Use a safer alternative or get explicit user confirmation.\" >&2; exit 2; fi; if echo \"$TOOL_INPUT\" | grep -qE \"git\\s+add\\s+.*(\\.(env|pem|key)|credentials|secret)\"; then echo \"BLOCKED: Attempting to stage sensitive file. Never commit secrets — use .env.example or environment variables instead.\" >&2; exit 2; fi'",
+            "timeout": 5000
+          },
+          {
+            "type": "command",
+            "command": "bash -c 'CMD=$(echo \"$TOOL_INPUT\" | jq -r \".command // empty\"); if echo \"$CMD\" | grep -qE \"(npm install|npm add|yarn add|pnpm add)\\s\"; then APPROVED=\"react react-dom react-router-dom @supabase/supabase-js @tanstack/react-query tailwindcss @radix-ui/ class-variance-authority clsx tailwind-merge lucide-react date-fns zod sonner recharts cmdk vaul embla-carousel-react input-otp react-day-picker react-hook-form @hookform/resolvers next-themes typescript vite @vitejs/plugin-react-swc vitest @testing-library/react @testing-library/jest-dom prettier eslint eslint-plugin-react-hooks autoprefixer postcss\"; PKGS=$(echo \"$CMD\" | sed -E \"s/.*(npm install|npm add|yarn add|pnpm add)\\s+//\" | sed \"s/--save-dev//g\" | sed \"s/--save//g\" | sed \"s/-D//g\" | tr \" \" \"\\n\" | grep -v \"^-\" | grep -v \"^$\"); for PKG in $PKGS; do FOUND=0; for AP in $APPROVED; do if echo \"$PKG\" | grep -q \"^${AP}\"; then FOUND=1; break; fi; done; if [ \"$FOUND\" -eq 0 ]; then echo \"BLOCKED: Unapproved dependency ($PKG). Check .claude/rules/dependencies.md for the approved list. Get explicit user approval before adding new packages.\" >&2; exit 2; fi; done; fi'",
+            "timeout": 5000
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'FILE=$(echo \"$TOOL_INPUT\" | jq -r \".file_path // empty\"); if [ -n \"$FILE\" ] && echo \"$FILE\" | grep -qE \"(\\.env|\\.pem|\\.key|credentials|secret)\"; then echo \"BLOCKED: Writing to sensitive file ($FILE). Use .env.example for templates or configure environment variables directly.\" >&2; exit 2; fi; CONTENT=$(echo \"$TOOL_INPUT\" | jq -r \".content // .new_string // empty\"); if [ -n \"$CONTENT\" ] && echo \"$CONTENT\" | grep -qE \"AKIA[A-Z0-9]|sk-[a-zA-Z0-9]|ghp_[a-zA-Z0-9]|-----BEGIN.*PRIVATE KEY\"; then echo \"BLOCKED: Content contains what appears to be a secret (AWS key, API key, or private key). Use environment variables instead.\" >&2; exit 2; fi'",
+            "timeout": 5000
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'FILE=$(echo \"$TOOL_INPUT\" | jq -r \".file_path // empty\"); if [ -n \"$FILE\" ] && echo \"$FILE\" | grep -qE \"\\.(ts|tsx|js|jsx|json|css|md)$\"; then npx prettier --write \"$FILE\" >/dev/null 2>/dev/null; fi; true'",
+            "timeout": 10000
+          },
+          {
+            "type": "command",
+            "command": "bash -c 'FILE=$(echo \"$TOOL_INPUT\" | jq -r \".file_path // empty\"); if [ -n \"$FILE\" ] && echo \"$FILE\" | grep -qE \"\\.(tsx|css)$\" && ! echo \"$FILE\" | grep -qE \"(index\\.css|globals\\.css)$\"; then CONTENT=$(echo \"$TOOL_INPUT\" | jq -r \".content // .new_string // empty\"); if echo \"$CONTENT\" | grep -qE \"#[0-9a-fA-F]{3,8}[^a-zA-Z]|rgb\\(|rgba\\(|hsl\\([0-9]\"; then echo \"WARNING: Hardcoded color detected in $FILE. Use CSS custom properties (e.g., hsl(var(--primary))) instead. See .claude/rules/design-system.md\" >&2; fi; fi; exit 0'",
+            "timeout": 5000
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'if [ -f tsconfig.json ]; then OUTPUT=$(npx tsc --noEmit 2>&1); if [ $? -ne 0 ]; then echo \"$OUTPUT\" | tail -20 >&2; exit 2; fi; fi'",
+            "timeout": 30000
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'if [ -f package.json ] && jq -e \".scripts.lint\" package.json >/dev/null 2>&1; then OUTPUT=$(npm run lint 2>&1); if [ $? -ne 0 ]; then echo \"$OUTPUT\" | tail -20 >&2; exit 2; fi; fi'",
+            "timeout": 30000
+          }
+        ]
+      }
+    ]
+  }
+}

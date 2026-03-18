@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Structural tests
+        run: npx vitest run tests/structural/
+
+      - name: Build
+        run: npm run build
+
+      - name: Security audit
+        run: npm audit --audit-level=high
+        continue-on-error: true
+
+      - name: Secrets scan
+        run: |
+          echo "Scanning for hardcoded secrets..."
+          FOUND=0
+          for dir in src/ supabase/functions/; do
+            if [ -d "$dir" ]; then
+              if grep -rn -E 'AKIA[A-Z0-9]{16}|sk-[a-zA-Z0-9]{20,}|ghp_[a-zA-Z0-9]{36}|-----BEGIN.*PRIVATE KEY' "$dir"; then
+                FOUND=1
+              fi
+            fi
+          done
+          if [ "$FOUND" -eq 1 ]; then
+            echo "::error::Potential secrets found in source files!"
+            exit 1
+          fi
+          echo "No secrets detected."
+
+      - name: Zone separation check
+        run: |
+          echo "Checking Blue/Red zone separation..."
+          VIOLATIONS=0
+
+          # Check: service role key in Blue Zone
+          if grep -rn "SUPABASE_SERVICE_ROLE_KEY\|service_role" src/ --include="*.ts" --include="*.tsx" 2>/dev/null | grep -v "^.*://\|^\s*//" ; then
+            echo "::error::Service role key referenced in Blue Zone (src/)"
+            VIOLATIONS=1
+          fi
+
+          # Check: src/ imports in Red Zone
+          if grep -rn "from.*\.\./.*src/\|from.*@/" supabase/functions/ --include="*.ts" 2>/dev/null | grep -v "^.*://" ; then
+            echo "::error::Red Zone imports from Blue Zone (src/)"
+            VIOLATIONS=1
+          fi
+
+          if [ "$VIOLATIONS" -eq 1 ]; then
+            echo "::error::Zone separation violations found!"
+            exit 1
+          fi
+          echo "Zone separation clean."
